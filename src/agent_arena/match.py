@@ -18,12 +18,13 @@ from .model import (
     GameConfig,
     IllegalAction,
     Pass,
+    Turn,
     action_from_json,
     action_to_json,
     bundle_to_json,
 )
 
-LOG_VERSION = 2
+LOG_VERSION = 3
 Record = dict[str, Any]
 
 
@@ -51,15 +52,16 @@ def play(
     while seats := pending_seats(state):
         actions = {}
         for seat in seats:
-            action = agents[seat].act(observe(state, seat))
-            rejected = None
+            choice = agents[seat].act(observe(state, seat))
+            turn = choice if isinstance(choice, Turn) else Turn(choice)
+            action, rejected = turn.action, turn.rejected
             try:
                 validate(state, seat, action)
             except IllegalAction as error:
                 rejected = {"action": action_to_json(action), "reason": str(error)}
                 action = Pass()
             actions[seat] = action
-            log.append(_decision(state, seat, action, rejected))
+            log.append(_decision(state, seat, action, rejected, turn.llm))
         state, events = step(state, actions)
         log.extend({"record": "event", **event.to_json()} for event in events)
     return log
@@ -91,7 +93,7 @@ def _verify(log: Sequence[Record]) -> None:
         for seat in seats:
             record = body[position]
             action = action_from_json(record["action"])
-            if record != _decision(state, seat, action, record["rejected"]):
+            if record != _decision(state, seat, action, record["rejected"], record["llm"]):
                 raise ReplayMismatch(f"unexpected decision at record {position + 2}")
             actions[seat] = action
             position += 1
@@ -116,7 +118,9 @@ def _header(seed: int, config: GameConfig, start: Deal, players: Sequence[Record
     }
 
 
-def _decision(state: GameState, seat: int, action: Action, rejected: Record | None) -> Record:
+def _decision(
+    state: GameState, seat: int, action: Action, rejected: Record | None, llm: Record | None
+) -> Record:
     return {
         "record": "decision",
         "round": state.round,
@@ -124,6 +128,7 @@ def _decision(state: GameState, seat: int, action: Action, rejected: Record | No
         "seat": seat,
         "action": action_to_json(action),
         "rejected": rejected,
+        "llm": llm,
     }
 
 

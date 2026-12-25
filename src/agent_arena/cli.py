@@ -6,15 +6,19 @@ import argparse
 from collections.abc import Sequence
 from pathlib import Path
 
-from .bots import BOTS, character_names, make_bot
+from .bots import BOTS
 from .engine import SEATS
+from .llm.budget import Budget, RunStopped
 from .match import Record, play, write_log
+from .roster import AGENTS, LLMRun, display_names, is_llm, is_paid, make_agent
 from .tournament import (
     compare,
+    complete_deals,
     default_jobs,
     format_leaderboard,
     leaderboard,
     run,
+    run_llm,
     save_results,
     schedule,
     verify_all,
@@ -25,7 +29,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="arena", description="Bluff Market for agents.")
     commands = parser.add_subparsers(dest="command", required=True)
 
-    play_cmd = commands.add_parser("play", help="play one match between bots")
+    play_cmd = commands.add_parser("play", help="play one match")
     _add_agents(play_cmd)
     play_cmd.add_argument("--seed", type=int, default=1)
     play_cmd.add_argument("--out", type=Path, help="log path (default: runs/match-SEED.jsonl)")
@@ -51,24 +55,48 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     if args.command == "play":
-        agents = [make_bot(name, seed=args.seed, seat=i) for i, name in enumerate(args.agents)]
-        log = play(agents, args.agents, args.seed, names=character_names(args.agents))
+        llm = _llm_run(parser, args)
+        try:
+            agents = [
+                make_agent(agent, seed=args.seed, seat=seat, llm=llm)
+                for seat, agent in enumerate(args.agents)
+            ]
+            log = play(agents, args.agents, args.seed, names=display_names(args.agents))
+        except RunStopped as error:
+            print(f"Stopped before the match finished: {error}")
+            _print_spending(args, llm)
+            return 1
         path = args.out or Path("runs") / f"match-{args.seed}.jsonl"
         write_log(log, path)
         print(transcript(log))
         print(f"\nSaved {path}")
+        _print_spending(args, llm)
         return 0
 
     if args.command == "tournament":
         if args.out.exists() and any(args.out.iterdir()):
             parser.error(f"{args.out} is not empty; choose another folder with --out")
-        matches = run(schedule(args.agents, args.deals, args.seed), args.out / "logs", args.jobs)
+        llm = _llm_run(parser, args)
+        fixtures, logs = schedule(args.agents, args.deals, args.seed), args.out / "logs"
+        if llm:
+            played, stopped = run_llm(fixtures, logs, args.jobs, llm)
+            if stopped:
+                print(f"Stopped early: {stopped}")
+        else:
+            played = run(fixtures, logs, args.jobs)
+        matches = complete_deals(played)
         rows = leaderboard(matches)
-        save_results(args.out / "results.json", matches, rows)
+        save_results(args.out / "results.json", matches, rows, llm and llm.budget.report())
+        if not matches:
+            print(f"No deal was completed. {len(played)} finished match logs are in {logs}")
+            _print_spending(args, llm)
+            return 1
         trades = sum(match["trades"] for match in matches) / len(matches)
         print(format_leaderboard(rows))
-        print(f"\n{len(matches)} matches over {args.deals} deals, {trades:.1f} trades per match")
+        deals = len(matches) // SEATS
+        print(f"\n{len(matches)} matches over {deals} deals, {trades:.1f} trades per match")
         print(f"Saved {args.out}")
+        _print_spending(args, llm)
         return 0
 
     if args.command == "compare":
@@ -105,11 +133,33 @@ def _add_agents(command: argparse.ArgumentParser) -> None:
     command.add_argument(
         "--agents",
         nargs=SEATS,
-        choices=sorted(BOTS),
+        choices=AGENTS,
         default=["bluffer", "trusting", "skeptical", "random"],
-        metavar="BOT",
-        help=f"four of: {', '.join(sorted(BOTS))} (repeats allowed)",
+        metavar="AGENT",
+        help=f"four of: {', '.join(AGENTS)} (repeats allowed)",
     )
+    command.add_argument("--budget", type=float, help="most to spend, in dollars (LLMs only)")
+    command.add_argument("--max-calls", type=_positive, default=2000, help="most LLM calls")
+
+
+def _llm_run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> LLMRun | None:
+    if not any(map(is_llm, args.agents)):
+        return None
+    if args.budget is None and any(map(is_paid, args.agents)):
+        parser.error("real models cost money: set the most to spend with --budget")
+    budget = float("inf") if args.budget is None else args.budget
+    llm = LLMRun(Budget(budget, args.max_calls))
+    try:
+        llm.connect(args.agents)
+    except RunStopped as error:
+        parser.error(str(error))
+    return llm
+
+
+def _print_spending(args: argparse.Namespace, llm: LLMRun | None) -> None:
+    if llm:
+        kind = "Spent" if any(map(is_paid, args.agents)) else "Forecast only, nothing spent:"
+        print(f"{kind} ${llm.budget.spent_usd:.4f} over {llm.budget.calls} calls")
 
 
 def _positive(text: str) -> int:
@@ -125,7 +175,7 @@ def transcript(log: Sequence[Record]) -> str:
     lines = [f"Bluff Market, seed {header['seed']}"]
     for seat, name in enumerate(who):
         held, worth = _goods(header["holdings"][seat]), header["values"][seat]
-        lines.append(f"  {name:<13} holds {held}; values {_goods(worth)}")
+        lines.append(f"  {name:<20} holds {held}; values {_goods(worth)}")
 
     current_round = 0
     for record in log[1:]:
@@ -135,7 +185,9 @@ def transcript(log: Sequence[Record]) -> str:
         if record["record"] == "decision":
             if record["rejected"]:
                 reason = record["rejected"]["reason"]
-                lines.append(f"  {who[record['seat']]} made an illegal move: {reason}")
+                lines.append(f"  {who[record['seat']]} loses the turn: {reason}")
+            if record["llm"] and record["llm"]["aside"]:
+                lines.append(f"  ({who[record['seat']]}, aside: {record['llm']['aside']})")
             continue
         data = record["data"]
         match record["type"]:
@@ -156,7 +208,7 @@ def transcript(log: Sequence[Record]) -> str:
                 lines.append("\nFinal scores")
                 for seat in sorted(range(SEATS), key=lambda s: -data["scores"][s]):
                     mark = "  winner" if seat in data["winners"] else ""
-                    lines.append(f"  {who[seat]:<13} {data['scores'][seat]:>3}{mark}")
+                    lines.append(f"  {who[seat]:<20} {data['scores'][seat]:>3}{mark}")
     return "\n".join(lines)
 
 

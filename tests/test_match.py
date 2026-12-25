@@ -5,17 +5,18 @@ from pathlib import Path
 import pytest
 
 import agent_arena
-from agent_arena.bots import BOTS, character_names, make_bot
+from agent_arena.bots import BOTS, make_bot
 from agent_arena.cli import main
 from agent_arena.match import ReplayMismatch, play, read_log, verify
 from agent_arena.model import Propose, bundle
+from agent_arena.roster import display_names
 
 NAMES = ["bluffer", "trusting", "skeptical", "random"]
 
 
 def bot_match(seed, names=NAMES):
     agents = [make_bot(n, seed=seed, seat=i) for i, n in enumerate(names)]
-    return play(agents, names, seed, names=character_names(names))
+    return play(agents, names, seed, names=display_names(names))
 
 
 def claims(log, seat):

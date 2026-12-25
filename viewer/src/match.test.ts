@@ -2,9 +2,11 @@ import { readdirSync, readFileSync } from "node:fs";
 import { describe as group, expect, it } from "vitest";
 import {
   GOODS,
+  biggestTrade,
   calloutFor,
   canSeeStall,
   describe,
+  nextLie,
   parseMatch,
   visibleMoments,
   type Match,
@@ -60,7 +62,7 @@ group("bad files", () => {
   it.each([
     ["not JSON", "hello", /isn't a match log/],
     ["something else", '{"record": "other"}', /doesn't start/],
-    ["an old version", good.replace('"version": 2', '"version": 1'), /version 1/],
+    ["an old version", good.replace('"version": 3', '"version": 1'), /version 1/],
     ["a cut-off log", good.split("\n").slice(0, 40).join("\n"), /stops before/],
     ["changed scores", good.replace('"scores": [', '"scores": [9'), /don't add up/],
   ])("explains %s", (_, text, message) => {
@@ -75,4 +77,28 @@ it("tells only the author about an illegal move", () => {
   const match = parseMatch(lines.join("\n"));
   const sees = (view: number | null) => everyMoment(match, view).some((m) => m.type === "illegal");
   expect([sees(null), sees(0), sees(1)]).toEqual([true, true, false]);
+});
+
+it("shows an LLM's aside to the audience and its author only", () => {
+  const lines = read(files[0]!).split("\n");
+  for (const phase of ["talk", "propose"]) {
+    const index = lines.findIndex((line) => line.includes(`"phase": "${phase}", "seat": 0`));
+    lines[index] = lines[index]!.replace('"llm": null', '"llm": {"aside": "Watch this."}');
+  }
+  const match = parseMatch(lines.join("\n"));
+  const asides = (view: number | null) =>
+    match.beats.map((_, i) => calloutFor(match, i, 0, view)?.aside).filter(Boolean).length;
+  expect(asides(null)).toBeGreaterThan(1);
+  expect(asides(0)).toBe(asides(null));
+  expect(asides(1)).toBe(0);
+});
+
+it("finds lies in turn and the biggest trade", () => {
+  const match = parseMatch(read("three-junipers.jsonl"));
+  const first = nextLie(match, 0)!;
+  const second = nextLie(match, first)!;
+  expect(second).toBeGreaterThan(first);
+  expect(nextLie(match, match.beats.length)).toBe(first);
+  const trade = match.beats[biggestTrade(match)!]!;
+  expect(trade.moments[0]!.moment).toMatchObject({ type: "offer", status: "traded" });
 });

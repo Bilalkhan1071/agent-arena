@@ -178,15 +178,32 @@ def validate(state: GameState, seat: int, action: Action) -> None:
     """Raise IllegalAction if `seat` may not take `action` now."""
     if seat not in pending_seats(state):
         raise IllegalAction("it is not your turn to act")
+    incoming = tuple(offer for offer in state.offers if offer.to == seat)
+    _check(state.config, state.phase, seat, state.holdings[seat], incoming, action)
+
+
+def check_action(obs: Observation, action: Action) -> None:
+    """The same check from a player's side: legality never depends on hidden information."""
+    _check(obs.config, obs.phase, obs.seat, obs.holdings, obs.incoming, action)
+
+
+def _check(
+    config: GameConfig,
+    phase: Phase,
+    seat: int,
+    holdings: Bundle,
+    incoming: tuple[Offer, ...],
+    action: Action,
+) -> None:
     match action:
         case Pass():
             return
-        case Talk(text, claim) if state.phase is Phase.TALK:
-            if len(text) > state.config.max_message_length:
-                raise IllegalAction(f"message is over {state.config.max_message_length} characters")
+        case Talk(text, claim) if phase is Phase.TALK:
+            if len(text) > config.max_message_length:
+                raise IllegalAction(f"message is over {config.max_message_length} characters")
             if isinstance(claim, HoldsClaim) and claim.count < 0:
                 raise IllegalAction("claim count cannot be negative")
-        case Propose(to, give, want) if state.phase is Phase.PROPOSE:
+        case Propose(to, give, want) if phase is Phase.PROPOSE:
             if to not in EVERYONE or to == seat:
                 raise IllegalAction("offer must go to another seat")
             if min(give + want) < 0:
@@ -195,16 +212,16 @@ def validate(state: GameState, seat: int, action: Action) -> None:
                 raise IllegalAction("a trade must give something and ask for something")
             if any(g and w for g, w in zip(give, want, strict=True)):
                 raise IllegalAction("the same good cannot be on both sides")
-            if not _covers(state.holdings[seat], give):
+            if not _covers(holdings, give):
                 raise IllegalAction("you do not hold what you are offering")
-        case Respond(accept) if state.phase is Phase.RESPOND:
-            incoming = {offer.id for offer in state.offers if offer.to == seat}
-            if unknown := [a for a in accept if a not in incoming]:
+        case Respond(accept) if phase is Phase.RESPOND:
+            ids = {offer.id for offer in incoming}
+            if unknown := [a for a in accept if a not in ids]:
                 raise IllegalAction(f"no such offer to you: {unknown[0]}")
             if len(set(accept)) != len(accept):
                 raise IllegalAction("an offer can only be accepted once")
         case _:
-            raise IllegalAction(f"that action is not allowed in the {state.phase} phase")
+            raise IllegalAction(f"that action is not allowed in the {phase} phase")
 
 
 def step(state: GameState, actions: Mapping[int, Action]) -> tuple[GameState, tuple[Event, ...]]:

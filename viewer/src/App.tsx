@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { describe, parseMatch, visibleMoments, type Match, type Perspective } from "./match";
+import {
+  biggestTrade,
+  describe,
+  nextLie,
+  parseMatch,
+  visibleMoments,
+  type Match,
+  type Perspective,
+} from "./match";
 import { Stage } from "./Stage";
 
 const SAMPLES = [
@@ -230,10 +238,9 @@ function caption(match: Match, index: number, view: Perspective): string {
   }
   const moments = visibleMoments(beat, view);
   if (!moments.length) return "Something happens out of your sight.";
-  if (beat.stage === "offers" && moments.length > 1) return "The offers are in.";
-  if (moments.length > 1 && moments.every((m) => m.type === "offer")) {
-    return `${moments.length} offers are turned down.`;
-  }
+  if (beat.stage === "offers" && moments.filter((m) => m.type === "offer").length > 1) return "The offers are in.";
+  const refused = moments.filter((m) => m.type === "offer" && m.status === "declined").length;
+  if (refused > 1) return `${refused} offers are turned down.`;
   return moments.map((moment) => describe(match, moment)).join(" ");
 }
 
@@ -309,10 +316,20 @@ function Script({ match, index, view, onGo }: ScriptProps) {
     if (box && line) box.scrollTop = line.offsetTop - box.clientHeight / 2;
   }, [index, view]);
 
+  const lie = view === null ? nextLie(match, index) : null; // only the audience knows
+  const trade = useMemo(() => biggestTrade(match), [match]);
   let round = 0;
   return (
     <aside className="script">
       <h2>The script</h2>
+      <div className="highlights">
+        <button disabled={lie === null} onClick={() => lie !== null && onGo(lie)}>
+          Next lie
+        </button>
+        <button disabled={trade === null} onClick={() => trade !== null && onGo(trade)}>
+          Biggest trade
+        </button>
+      </div>
       <ol ref={list}>
         {match.beats.map((beat, i) => {
           const moments = visibleMoments(beat, view);

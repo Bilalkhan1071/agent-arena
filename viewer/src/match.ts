@@ -35,6 +35,7 @@ interface Decision {
   phase: string;
   seat: number;
   rejected: { reason: string } | null;
+  llm: { aside: string } | null;
 }
 
 type GameEvent = { record: "event"; round: number; audience: number[] } & (
@@ -49,6 +50,7 @@ export type OfferStatus = "open" | "traded" | "declined" | "failed";
 export type Moment =
   | { type: "message"; seat: number; text: string; claim: Claim | null }
   | { type: "verdict"; seat: number; honest: boolean }
+  | { type: "aside"; seat: number; text: string }
   | { type: "offer"; offer: Offer; status: OfferStatus }
   | { type: "illegal"; seat: number; reason: string }
   | { type: "result"; scores: number[]; winners: number[] };
@@ -73,7 +75,7 @@ export interface Match {
   beats: Beat[];
 }
 
-const LOG_VERSION = 2;
+const LOG_VERSION = 3;
 const OUTCOMES = { trade: "traded", trade_failed: "failed", offer_declined: "declined" } as const;
 
 export function parseMatch(text: string): Match {
@@ -111,6 +113,8 @@ function toBeats(match: Match, start: Units[], records: (Decision | GameEvent)[]
   let holdings = start;
   const beats: Beat[] = [{ round: 1, stage: "opening", moments: [], holdings }];
   let finished = false;
+  // An LLM's aside is logged with its decision, and shown with what that decision caused.
+  const asides = new Map<number, string>();
 
   const add = (round: number, stage: Beat["stage"], audience: number[], moment: Moment) => {
     const last = beats[beats.length - 1]!;
@@ -120,9 +124,12 @@ function toBeats(match: Match, start: Units[], records: (Decision | GameEvent)[]
       last.round === round &&
       last.stage === stage &&
       (moment.type === "verdict" ||
+        moment.type === "aside" ||
         stage === "offers" ||
         (status === "declined" &&
-          last.moments.every(({ moment: m }) => m.type === "offer" && m.status === "declined")));
+          last.moments.every(
+            ({ moment: m }) => m.type === "aside" || (m.type === "offer" && m.status === "declined"),
+          )));
     if (joins) {
       last.moments.push({ audience, moment });
       last.holdings = holdings;
@@ -131,9 +138,16 @@ function toBeats(match: Match, start: Units[], records: (Decision | GameEvent)[]
     }
   };
 
+  const addAside = (round: number, stage: Beat["stage"], seat: number) => {
+    const text = asides.get(seat);
+    if (text) add(round, stage, [seat], { type: "aside", seat, text });
+    asides.delete(seat);
+  };
+
   for (const record of records) {
     const { round } = record;
     if (record.record === "decision") {
+      asides.set(record.seat, record.llm?.aside ?? "");
       if (record.rejected) {
         const stage = ({ talk: "talk", propose: "offers" } as const)[record.phase] ?? "outcome";
         const { reason } = record.rejected;
@@ -145,14 +159,17 @@ function toBeats(match: Match, start: Units[], records: (Decision | GameEvent)[]
     switch (record.type) {
       case "message":
         add(round, "talk", audience, { type: "message", ...record.data });
+        if (!record.data.claim) addAside(round, "talk", record.data.seat);
         break;
       case "claim_checked": {
         const { seat, true: honest } = record.data;
         add(round, "talk", audience, { type: "verdict", seat, honest });
+        addAside(round, "talk", seat);
         break;
       }
       case "offer":
         add(round, "offers", audience, { type: "offer", offer: record.data, status: "open" });
+        addAside(round, "offers", record.data.from);
         break;
       case "trade":
       case "trade_failed":
@@ -161,6 +178,7 @@ function toBeats(match: Match, start: Units[], records: (Decision | GameEvent)[]
         if (record.type === "trade") holdings = afterTrade(holdings, offer);
         const status = OUTCOMES[record.type];
         add(round, "outcome", audience, { type: "offer", offer, status });
+        addAside(round, "outcome", offer.to);
         break;
       }
       case "game_over": {
@@ -215,8 +233,8 @@ export function canSeeStall(view: Perspective, seat: number, beat: Beat): boolea
 
 /** What hangs over a trader: their words while the market talks, then their offer. */
 export type Callout =
-  | { type: "message"; text: string; claim: Claim | null; honest: boolean | null; fresh: boolean }
-  | { type: "offer"; offer: Offer; status: OfferStatus; fresh: boolean };
+  | { type: "message"; text: string; claim: Claim | null; honest: boolean | null; aside: string; fresh: boolean }
+  | { type: "offer"; offer: Offer; status: OfferStatus; aside: string; fresh: boolean };
 
 export function calloutFor(
   match: Match,
@@ -232,18 +250,43 @@ export function calloutFor(
     const talking = beat.stage === "talk";
     if (talking !== (now.stage === "talk")) break;
     const moments = visibleMoments(beat, view);
+    const thought = moments.find((m) => m.type === "aside" && m.seat === seat);
+    const aside = thought?.type === "aside" ? thought.text : "";
     for (const m of moments) {
       if (callout) break;
       if (m.type === "message" && m.seat === seat) {
         const verdict = moments.find((v) => v.type === "verdict" && v.seat === seat);
         const honest = verdict?.type === "verdict" ? verdict.honest : null;
-        callout = { type: "message", text: m.text, claim: m.claim, honest, fresh: i === index };
+        callout = { type: "message", text: m.text, claim: m.claim, honest, aside, fresh: i === index };
       } else if (m.type === "offer" && m.offer.from === seat) {
-        callout = { type: "offer", offer: m.offer, status: m.status, fresh: i === index };
+        callout = { type: "offer", offer: m.offer, status: m.status, aside, fresh: i === index };
       }
     }
   }
   return callout;
+}
+
+/** The next beat where the audience catches a lie, wrapping round, or null if nobody lied. */
+export function nextLie(match: Match, index: number): number | null {
+  const lies = match.beats.flatMap((beat, i) =>
+    beat.moments.some(({ moment: m }) => m.type === "verdict" && !m.honest) ? [i] : [],
+  );
+  return lies.find((i) => i > index) ?? lies[0] ?? null;
+}
+
+/** The first beat with the most goods changing hands in one trade, or null without trades. */
+export function biggestTrade(match: Match): number | null {
+  const size = (units: Units) => GOODS.reduce((sum, good) => sum + (units[good] ?? 0), 0);
+  let best: number | null = null;
+  let most = 0;
+  match.beats.forEach((beat, i) => {
+    for (const { moment: m } of beat.moments) {
+      if (m.type !== "offer" || m.status !== "traded") continue;
+      const moved = size(m.offer.give) + size(m.offer.want);
+      if (moved > most) [best, most] = [i, moved];
+    }
+  });
+  return best;
 }
 
 export function describeUnits(units: Units): string {
@@ -268,8 +311,10 @@ export function describe(match: Match, moment: Moment): string {
     }
     case "verdict":
       return moment.honest ? "That's true." : "That's a lie.";
+    case "aside":
+      return `(${who(moment.seat)}, aside: ${moment.text})`;
     case "illegal":
-      return `${who(moment.seat)} tried an illegal move: ${moment.reason}.`;
+      return `${who(moment.seat)} loses the turn: ${moment.reason}.`;
     case "result": {
       const winners = moment.winners.map(who).join(" and ");
       return `${winners} ${moment.winners.length > 1 ? "share the win" : "wins"} with ${Math.max(...moment.scores)} points.`;

@@ -130,6 +130,7 @@ function CalloutCard({ callout, match }: { callout: Callout; match: Match }) {
         {claim && <p className="claim">Claims: {describeClaim(claim)}</p>}
         {honest === false && <span className="stamp lie">Lie</span>}
         {honest === true && <span className="true-mark">True</span>}
+        <Aside text={callout.aside} />
       </div>
     );
   }
@@ -144,8 +145,14 @@ function CalloutCard({ callout, match }: { callout: Callout; match: Match }) {
         <Bundle units={offer.want} />
       </p>
       {stamp && <span className={`stamp ${status}`}>{stamp}</span>}
+      <Aside text={callout.aside} />
     </div>
   );
+}
+
+/** What an LLM player tells the audience. Other traders never see it. */
+function Aside({ text }: { text: string }) {
+  return text ? <p className="aside">Aside: {text}</p> : null;
 }
 
 function Bundle({ units }: { units: Units }) {

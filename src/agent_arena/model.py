@@ -85,6 +85,15 @@ class Pass:
 Action = Talk | Propose | Respond | Pass
 
 
+@dataclass(frozen=True)
+class Turn:
+    """An action plus notes for the log, from agents that have something to report."""
+
+    action: Action
+    rejected: dict[str, Any] | None = None  # why the agent lost its turn
+    llm: dict[str, Any] | None = None  # calls, tokens, cost and failures behind the action
+
+
 def bundle(**units: int) -> Bundle:
     """bundle(ore=2) -> (2, 0, 0, 0)"""
     if unknown := set(units) - set(GOODS):

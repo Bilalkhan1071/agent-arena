@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import random
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass
 from itertools import permutations
 from typing import Protocol
@@ -21,13 +21,14 @@ from .model import (
     Propose,
     Respond,
     Talk,
+    Turn,
     WantsClaim,
     bundle,
 )
 
 
 class Agent(Protocol):
-    def act(self, obs: Observation) -> Action: ...
+    def act(self, obs: Observation) -> Action | Turn: ...
 
 
 @dataclass(frozen=True)
@@ -339,11 +340,3 @@ CHARACTERS = {
     "bluffer": VESPER,
     "shrewd": HESTER,
 }
-
-
-def character_names(bots: Sequence[str]) -> list[str]:
-    """Display names by seat. Repeats are numbered: Juniper, Juniper II, Juniper III."""
-    numerals = ("", " II", " III", " IV")
-    return [
-        CHARACTERS[bot].name + numerals[bots[:seat].count(bot)] for seat, bot in enumerate(bots)
-    ]

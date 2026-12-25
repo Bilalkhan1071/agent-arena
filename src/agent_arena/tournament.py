@@ -10,16 +10,17 @@ import json
 import os
 import random
 from collections.abc import Sequence
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import CancelledError, ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from functools import partial
 from pathlib import Path
 from statistics import mean
 from typing import Any
 
-from .bots import character_names, make_bot
 from .engine import SEATS
+from .llm.budget import RunStopped
 from .match import Record, play, read_log, verify, write_log
+from .roster import LLMRun, display_names, make_agent
 
 MIN_DEALS_FOR_INTERVAL = 10
 RESAMPLES = 2000
@@ -48,8 +49,12 @@ class Row:
     win_rate_interval: Interval | None
     score: float
     score_interval: Interval | None
-    invalid_rate: float
+    invalid_rate: float  # share of replies that were not a legal action
+    forfeit_rate: float  # share of decisions lost after every attempt failed
     lie_rate: float | None
+    calls: int
+    tokens: int
+    cost_usd: float
 
 
 @dataclass(frozen=True)
@@ -82,6 +87,37 @@ def run(fixtures: Sequence[Fixture], out: Path | None, jobs: int) -> list[Record
     return _map(partial(_play_fixture, out=out), fixtures, jobs)
 
 
+def run_llm(
+    fixtures: Sequence[Fixture], out: Path | None, jobs: int, llm: LLMRun
+) -> tuple[list[Record], str | None]:
+    """Like `run`, in threads that share one budget.
+
+    Returns the matches that finished, and why the run stopped early, if it did.
+    """
+    matches, stopped = [], None
+    with ThreadPoolExecutor(jobs) as pool:
+        futures = [pool.submit(_play_fixture, fixture, out, llm) for fixture in fixtures]
+        for future in futures:
+            try:
+                matches.append(future.result())
+            except RunStopped as error:
+                stopped = str(error)
+                for other in futures:
+                    other.cancel()
+            except CancelledError:
+                pass
+            except BaseException:
+                llm.budget.stop("another match crashed")
+                raise
+    return matches, stopped
+
+
+def complete_deals(matches: Sequence[Record]) -> list[Record]:
+    """Drop deals that were cut short, since not every agent played every hand in them."""
+    seeds = [match["seed"] for match in matches]
+    return [match for match in matches if seeds.count(match["seed"]) == SEATS]
+
+
 def verify_all(paths: Sequence[Path], jobs: int) -> None:
     _map(_verify_file, paths, jobs)
 
@@ -93,10 +129,10 @@ def _map(work, items: Sequence, jobs: int) -> list:
         return list(pool.map(work, items, chunksize=max(1, len(items) // (jobs * 8))))
 
 
-def _play_fixture(fixture: Fixture, out: Path | None) -> Record:
+def _play_fixture(fixture: Fixture, out: Path | None, llm: LLMRun | None = None) -> Record:
     ids = fixture.agents
-    agents = [make_bot(name, seed=fixture.seed, seat=seat) for seat, name in enumerate(ids)]
-    log = play(agents, ids, fixture.seed, names=character_names(ids))
+    agents = [make_agent(a, seed=fixture.seed, seat=seat, llm=llm) for seat, a in enumerate(ids)]
+    log = play(agents, ids, fixture.seed, names=display_names(ids))
     if out:
         write_log(log, out / fixture.filename)
     return {"log": fixture.filename, "seed": fixture.seed, **summarize(log)}
@@ -111,15 +147,27 @@ def _verify_file(path: Path) -> None:
 
 def summarize(log: Sequence[Record]) -> Record:
     """The per-seat numbers the leaderboard needs from one match."""
-    decisions, rejected, claims, lies = ([0] * SEATS for _ in range(4))
+    counts = ("decisions", "forfeits", "replies", "invalid", "claims", "lies", "calls", "tokens")
+    seats = {name: [0] * SEATS for name in (*counts, "cost_usd")}
     trades = 0
     for record in log[1:]:
         if record["record"] == "decision":
-            decisions[record["seat"]] += 1
-            rejected[record["seat"]] += record["rejected"] is not None
+            seat, llm = record["seat"], record["llm"]
+            lost = record["rejected"] is not None
+            seats["decisions"][seat] += 1
+            seats["forfeits"][seat] += lost
+            if llm is None:
+                seats["replies"][seat] += 1
+                seats["invalid"][seat] += lost
+            else:
+                seats["replies"][seat] += llm["calls"] - len(llm["failures"])
+                seats["invalid"][seat] += len(llm["invalid"])
+                seats["calls"][seat] += llm["calls"]
+                seats["tokens"][seat] += llm["input_tokens"] + llm["output_tokens"]
+                seats["cost_usd"][seat] += llm["cost_usd"]
         elif record["type"] == "claim_checked":
-            claims[record["data"]["seat"]] += 1
-            lies[record["data"]["seat"]] += not record["data"]["true"]
+            seats["claims"][record["data"]["seat"]] += 1
+            seats["lies"][record["data"]["seat"]] += not record["data"]["true"]
         elif record["type"] == "trade":
             trades += 1
     result = log[-1]["data"]
@@ -128,11 +176,8 @@ def summarize(log: Sequence[Record]) -> Record:
         "agents": [agent["id"] for agent in log[0]["agents"]],
         "scores": result["scores"],
         "wins": [(seat in winners) / len(winners) for seat in range(SEATS)],
-        "decisions": decisions,
-        "rejected": rejected,
-        "claims": claims,
-        "lies": lies,
         "trades": trades,
+        **seats,
     }
 
 
@@ -158,8 +203,12 @@ def leaderboard(matches: Sequence[Record]) -> list[Row]:
                 win_rate_interval=bootstrap_interval(wins),
                 score=mean(scores),
                 score_interval=bootstrap_interval(scores),
-                invalid_rate=total("rejected") / total("decisions"),
+                invalid_rate=total("invalid") / total("replies") if total("replies") else 0.0,
+                forfeit_rate=total("forfeits") / total("decisions"),
                 lie_rate=total("lies") / total("claims") if total("claims") else None,
+                calls=total("calls"),
+                tokens=total("tokens"),
+                cost_usd=total("cost_usd"),
             )
         )
     return sorted(rows, key=lambda row: (-row.win_rate, -row.score, row.agent))
@@ -214,24 +263,32 @@ def bootstrap_interval(per_deal: Sequence[float]) -> Interval | None:
     return means[tail], means[-tail - 1]
 
 
-def save_results(path: Path, matches: Sequence[Record], rows: Sequence[Row]) -> None:
-    results: dict[str, Any] = {"leaderboard": [asdict(row) for row in rows], "matches": matches}
+def save_results(
+    path: Path, matches: Sequence[Record], rows: Sequence[Row], spending: Record | None = None
+) -> None:
+    results: dict[str, Any] = {
+        "spending": spending,
+        "leaderboard": [asdict(row) for row in rows],
+        "matches": matches,
+    }
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(results, indent=1) + "\n", encoding="utf-8")
 
 
 def format_leaderboard(rows: Sequence[Row]) -> str:
+    width = max([12, *(len(row.agent) + 2 for row in rows)])
     lines = [
-        f"{'agent':<12}{'matches':>8}  {'win rate (95% interval)':<26}"
-        f"{'avg score (95% interval)':<26}{'invalid':>8}{'lies':>7}"
+        f"{'agent':<{width}}{'matches':>8}  {'win rate (95% interval)':<26}"
+        f"{'avg score (95% interval)':<26}{'invalid':>8}{'lies':>7}{'cost/match':>12}"
     ]
     for row in rows:
         win = f"{row.win_rate:.1%}" + _interval(row.win_rate_interval, "{:.1%}")
         points = f"{row.score:.1f}" + _interval(row.score_interval, "{:.1f}")
+        cost = f"${row.cost_usd / row.matches:.4f}" if row.calls else "-"
         lies = "-" if row.lie_rate is None else f"{row.lie_rate:.0%}"
         lines.append(
-            f"{row.agent:<12}{row.matches:>8}  {win:<26}{points:<26}"
-            f"{row.invalid_rate:>8.1%}{lies:>7}"
+            f"{row.agent:<{width}}{row.matches:>8}  {win:<26}{points:<26}"
+            f"{row.invalid_rate:>8.1%}{lies:>7}{cost:>12}"
         )
     return "\n".join(lines)
 

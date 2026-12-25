@@ -214,6 +214,7 @@ h1 {
 
 .callout-space {
   display: flex;
+  flex: 1; /* tall callouts grow upwards, keeping the stalls in line */
   align-items: end;
   justify-content: center;
   width: 100%;
@@ -294,6 +295,26 @@ h1 {
 .claim {
   margin-top: 4px;
   font-weight: 700;
+}
+
+/* A dark strip along the foot of the callout: a different voice from the speech above it. */
+.aside {
+  margin: 8px -12px -10px;
+  padding: 6px 12px 8px;
+  font-size: 0.95rem;
+  line-height: 1.2;
+  text-align: left;
+  color: var(--paper);
+  background: #2c2038;
+  border-radius: 0 0 9px 9px;
+}
+
+.ticket .aside {
+  border-radius: 0 0 1px 1px;
+}
+
+.callout:has(.aside)::after {
+  background: #2c2038;
 }
 
 .true-mark {
@@ -381,7 +402,6 @@ h1 {
 .stall {
   position: relative;
   display: flex;
-  flex: 1;
   flex-direction: column;
   width: 100%;
   min-height: 252px;
@@ -597,19 +617,30 @@ h1 {
 /* Script */
 
 .script {
+  display: flex;
+  flex-direction: column;
   position: relative;
   min-height: 420px;
 }
 
 .script h2 {
-  position: absolute;
-  inset: 0 0 auto;
   font: 400 1.4rem/1.2 var(--display);
 }
 
+.highlights {
+  display: flex;
+  gap: 6px;
+  margin: 6px 0 10px;
+}
+
+.highlights button {
+  min-height: 36px;
+  padding: 3px 10px;
+}
+
 .script ol {
-  position: absolute;
-  inset: 38px 0 0;
+  position: relative;
+  flex: 1 1 0;
   overflow-y: auto;
   border-top: var(--line);
 }
@@ -647,6 +678,14 @@ h1 {
 .script .liar {
   font-weight: 800;
   color: #a3170d;
+}
+
+.script .aside {
+  margin: 0;
+  padding: 0;
+  font-style: italic;
+  color: inherit;
+  background: none;
 }
 
 .script .traded,

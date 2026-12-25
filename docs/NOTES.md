@@ -39,3 +39,17 @@ Bluffing is only interesting if it can pay. Getting there took five attempts.
 **Lessons.** Confirm a chosen strategy on deals that did not help choose it. Change only one thing:
 a liar's twin must trade on the same plan. Include a case where the effect should be zero; the
 skeptical bots exposed a flaw that the main result hid.
+
+## LLM players (milestone 4a, no paid calls yet)
+
+- **Every attempt counts.** The SDK retries by itself, which would slip past a hard call limit. Its
+  retries are off; ours reserve the worst-case cost before each call. A timeout is charged at its
+  worst case, because we may have been billed without seeing a reply.
+- **No fallback model.** Letting another model answer after a refusal would change who is playing.
+- **A fresh request each turn.** The prompt is rebuilt from what the seat has seen, so there is no
+  chat history to manage and any provider can be used.
+- **Forecast, not a result.** A rehearsal of 80 matches (one LLM seat, 1,474 calls) forecasts $0.82
+  on Haiku 5.5, $16.47 on Sonnet 5.6 and $32.94 on Opus 5.6. It assumes 600 thinking tokens per
+  call, which is a guess, and ignores savings from prompt caching.
+- **Slow test.** The LLM tests took 41 seconds because Python's `HTTPServer` looks up its own host
+  name. A plain `TCPServer` brought that to 2.

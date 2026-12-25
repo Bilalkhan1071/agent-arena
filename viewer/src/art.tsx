@@ -124,13 +124,33 @@ const PUPPETS: Record<string, ReactNode> = {
   ),
 };
 
-const CAST = Object.keys(PUPPETS);
+// The automaton: any LLM. Each seat gets its own coat.
+const COATS = ["#e8558a", "#4aa7b8", "#7fb24a", "#ef7d22"];
 
-/** The puppet for a known character, or a stand-in from the cast for any other agent. */
+function Automaton({ coat }: { coat: string }) {
+  return (
+    <>
+      <path d="M20 130c2-26 14-36 40-36s38 10 40 36z" fill={coat} />
+      <circle cx="60" cy="112" r="5" fill="#f3b63a" />
+      <path d="M50 84h20v12H50z" fill="#8f9bb3" />
+      <path d="M94 66h10M104 54c14-8 14 14 0 12 14-2 14 20 0 12z" fill="#f3b63a" />
+      <path d="M28 36h64a6 6 0 0 1 6 6v38a8 8 0 0 1-8 8H30a8 8 0 0 1-8-8V42a6 6 0 0 1 6-6z" fill="#cfd6e4" />
+      <path d="M60 36V20" fill="none" />
+      <circle cx="60" cy="14" r="7" fill={coat} />
+      <circle cx="44" cy="58" r="10" fill="#fff6e3" />
+      <circle cx="76" cy="58" r="10" fill="#fff6e3" />
+      <circle className="ink" cx="46" cy="59" r="4" />
+      <circle className="ink" cx="78" cy="59" r="4" />
+      <path d="M42 75h36v7H42zM51 75v7M60 75v7M69 75v7" fill="#fff6e3" />
+    </>
+  );
+}
+
+/** The puppet for a known character, or the automaton for an LLM. */
 export function Puppet({ id, seat }: { id: string; seat: number }) {
   return (
     <svg className="puppet" viewBox="0 0 120 132" aria-hidden="true">
-      {PUPPETS[id] ?? PUPPETS[CAST[seat % CAST.length]!]}
+      {PUPPETS[id] ?? <Automaton coat={COATS[seat % COATS.length]!} />}
     </svg>
   );
 }

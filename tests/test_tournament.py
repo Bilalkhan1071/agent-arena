@@ -2,8 +2,8 @@ import json
 
 import pytest
 
-from agent_arena.bots import character_names
 from agent_arena.cli import main
+from agent_arena.roster import display_names
 from agent_arena.tournament import bootstrap_interval, compare, leaderboard, run, schedule
 
 AGENTS = ["bluffer", "trusting", "skeptical", "random"]
@@ -18,7 +18,12 @@ def match(seed, agents, scores, wins, **changes):
         "scores": scores,
         "wins": wins,
         "decisions": [10] * 4,
-        "rejected": zeros,
+        "forfeits": zeros,
+        "replies": [20] * 4,
+        "invalid": zeros,
+        "calls": zeros,
+        "tokens": zeros,
+        "cost_usd": zeros,
         "claims": zeros,
         "lies": zeros,
         "trades": 0,
@@ -54,14 +59,16 @@ def test_leaderboard_numbers():
             ["b", "a", "b", "b"],
             [10, 20, 10, 10],
             [0, 1, 0, 0],
-            rejected=[0, 5, 0, 0],
+            invalid=[0, 10, 0, 0],
+            forfeits=[0, 5, 0, 0],
+            cost_usd=[0, 0.5, 0, 0],
             claims=[0, 4, 0, 0],
             lies=[0, 1, 0, 0],
         ),
     ]
     a, b = leaderboard(matches)
     assert (a.agent, a.matches, a.win_rate, a.score) == ("a", 2, 0.75, 25)
-    assert (a.invalid_rate, a.lie_rate) == (0.25, 0.25)
+    assert (a.invalid_rate, a.forfeit_rate, a.lie_rate, a.cost_usd) == (0.25, 0.25, 0.25, 0.5)
     assert (b.agent, b.matches, b.score, b.lie_rate) == ("b", 2, 15, None)
     assert b.win_rate == pytest.approx(1 / 12)
 
@@ -84,7 +91,7 @@ def test_compare_ranks_a_trader_above_random():
 
 
 def test_repeated_characters_are_numbered():
-    names = character_names(["trusting", "bluffer", "trusting", "trusting"])
+    names = display_names(["trusting", "bluffer", "trusting", "trusting"])
     assert names == ["Juniper", "Vesper", "Juniper II", "Juniper III"]
 
 
