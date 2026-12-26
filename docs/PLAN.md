@@ -10,9 +10,9 @@ The question: **do LLM agents profit from lying, and do tools make them better n
 | 4a (done) | LLM adapter | Validated actions, retries, timeouts, call and dollar caps, all tested without a paid call | $0 |
 | 4b (done) | First real matches | 9 Haiku matches; real token use replaces the forecast | $0.064 |
 | 5a (done) | Extras and paired experiments | Calculator, notes and honest mode, rehearsed end to end | $0 |
-| 5b | The experiments below | Each run once, results reported whatever they show | About $2.50 |
-| 5c | All-LLM table | Experiment 4 below | About $3.20 |
-| 6 | Release | README with real results, diagram, demo GIF, hosted viewer | $0 |
+| 5b (done) | Experiments 1 and 3 below | Each run once, results reported whatever they show | $2.31 |
+| 5c (done) | All-LLM table | Experiment 4 below | $3.37 |
+| 6 (done) | Release | README with real results, diagram, demo GIF, hosted viewer | $0 |
 
 Nothing that costs money runs before milestone 4b, and only after explicit approval.
 
@@ -50,9 +50,9 @@ good that is worthless to her, and Haiku kept offering it. But Haiku might offer
 **Result: the lie is the cause.** The share fell to 25 of 138 (18.1%). Averaged by deal, the
 difference is 45 points (26 to 62). Haiku's score did not detectably change.
 
-### 4. When every trader is an LLM, does a bluffer profit? Planned, not yet run
+### 4. When every trader is an LLM, does a bluffer profit? Run on 2026-12-26
 
-So far one LLM has played scripted bots. Here all four seats are Haiku 5.5. One is told to bluff
+Until now one LLM had played scripted bots. Here all four seats are Haiku 5.5. One is told to bluff
 (`+bluff`) or must make only true claims (`+honest`). The other three are plain. New deals: 15, seeds
 2000-2014, 120 matches.
 
@@ -69,3 +69,6 @@ arena compare claude-haiku-5-5+bluff claude-haiku-5-5+honest \
   --against claude-haiku-5-5 claude-haiku-5-5 claude-haiku-5-5 \
   --deals 15 --seed 2000 --budget 5.50 --max-calls 12000 --out runs/exp4-bluff
 ```
+
+**Result: no profit detected.** The bluffer scored 1.5 points less than the honest version (-3.1 to
++0.2). It did bluff: 59% of its claims were false. See the [lab notes](NOTES.md).

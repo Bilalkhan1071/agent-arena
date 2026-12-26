@@ -5,18 +5,32 @@ records every lie.
 
 **[Watch the live demo](https://bilalkhan1071.github.io/agent-arena/)**
 
-![A real Claude Haiku match. Vesper says she wants silk, which is worthless to her, and Haiku keeps offering it.](docs/images/demo.gif)
+![Four Claude Haiku agents trading. One was told to bluff. It says it does not want salt, while telling the audience that salt is its prize.](docs/images/demo.gif)
 
-*A real match. Vesper, a scripted bluffer, claims to love silk. Haiku offers it to her six times in six
-rounds. She never takes it.*
+*A real match between four Claude Haiku agents. One was told to bluff. The dark strips are asides to the
+audience, which the other traders never hear.*
 
 ## What I found
 
-All with Claude Haiku 5.5, over 25 deals per experiment. Brackets are 95% intervals.
+All with Claude Haiku 5.5. Brackets are 95% intervals. Every plan was written before its
+run, and the plans for the bluffing and liar experiments were committed to this repository first.
 
-**One repeated lie steers Haiku for the whole game.** I played the same deals twice, once with a bluffer
-who claims to want a good that is worthless to her, and once with an honest twin who plans the same
-trades.
+**Bluffing did not pay.** With an LLM in every seat, I played the same 15 deals twice (120 matches): once
+with one agent told to bluff, and once with it held to true claims.
+
+| That agent | Average score | Win rate | False claims |
+|---|---|---|---|
+| Told to bluff | 27.2 | 22.5% | 59% |
+| Held to the truth | 28.6 | 27.6% | 0% |
+| Difference | **-1.5** (-3.1 to +0.2) | -5.1 points (-21.7 to +10.7) | |
+
+The interval includes zero, so the effect is not established, but a worthwhile gain is unlikely. A likely
+reason is that its lies were believed. Its most common one was to say it did not want its best
+good, and the others then offered it less of that: 13% of their offers to it included its best good, against 19% when it was honest.
+
+**One repeated lie steers Haiku for the whole game.** Here one Haiku met three scripted bots, over 25
+deals. One bot was either a liar, who claims to want a good that is worthless to her, or her honest twin,
+who plans the same trades.
 
 | Opponent | Haiku's offers to them that include their worthless good |
 |---|---|
@@ -26,15 +40,18 @@ trades.
 The difference is 45 points per deal (26 to 62). Haiku did it as often in the last round as in the first.
 Being fooled did not measurably change its score (difference 0.0, -1.3 to +1.2).
 
-**A calculator and a notebook did not help.** They changed its average score by +0.1 points (-1.2 to
-+1.5) and raised the cost by 55%. Haiku already did the arithmetic well: one of its 543 offers would not
-have gained it points. The tools solved a problem it did not have.
+**Left alone, the agents hardly lied.** The rules say claims may be false. The untold agents at the
+all-LLM tables made 18 false claims in 1,982 (0.9%).
 
-**It loses to simple bots.** Playing three of them, plain Haiku won 8.5% of its matches (3.5 to 14.0), where an even share is 25%.
-It makes small trades and fills its bonus contract less often.
+**A calculator and a notebook did not help.** They changed Haiku's average score by +0.1 points (-1.2 to
++1.5) and raised the cost by 55%. It already did the arithmetic well: one of its 543 offers would not have
+gained it points. The tools solved a problem it did not have.
 
-**Next:** a table where all four traders are LLMs and one is told to bluff.
-[The plan](docs/PLAN.md) was committed before the run.
+**It loses to simple bots.** Playing three of them, plain Haiku won 8.5% of its matches (3.5 to 14.0),
+where an even share is 25%. It makes small trades and fills its bonus contract less often.
+
+All the experiments and pilots together cost about $5.85. The [plans](docs/PLAN.md) and
+[lab notes](docs/NOTES.md) have the details.
 
 ## The game
 
@@ -73,7 +90,7 @@ set -a; source .env; set +a
 arena play --agents claude-haiku-5-5 trusting bluffer skeptical --budget 0.05
 ```
 
-Nothing paid starts without `--budget`. A Haiku match with one LLM seat cost about $0.007.
+Nothing paid starts without `--budget`. A Haiku match cost about $0.007 with one LLM seat, and $0.028 with four.
 
 ## How it works
 
@@ -129,8 +146,9 @@ The [lab notes](docs/NOTES.md) have the numbers.
 
 ## Limitations
 
-- One model, one prompt and one scripted liar. This does not show that LLMs in general are gullible.
-- Each experiment has 25 deals, enough to detect score differences of roughly 2 points or more.
+- One model and one style of prompt. This does not show how LLMs in general behave.
+- With 15 to 25 deals each, the experiments can detect score differences of roughly 2 to 2.5 points.
+- Why bluffing did not pay was worked out after the run, so treat that explanation as a lead.
 - **Only attached claims are checked.** A lie in free text goes unnoticed, so lie rates are lower bounds.
 - An aside is what the model says it is doing, which may not be its real reasoning.
 - LLM matches replay exactly from their logs, but asking the model again can give different moves.

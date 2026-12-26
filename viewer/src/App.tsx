@@ -11,7 +11,8 @@ import {
 import { Stage } from "./Stage";
 
 const SAMPLES = [
-  { file: "haiku-and-the-liar", title: "A real AI meets a liar" },
+  { file: "real-table", title: "Four AIs, one liar" },
+  { file: "haiku-and-the-liar", title: "One AI meets a scripted liar" },
   { file: "haiku-and-the-truth", title: "The same AI meets her honest twin" },
   { file: "three-junipers", title: "One liar, three believers" },
   { file: "full-cast", title: "The full cast" },

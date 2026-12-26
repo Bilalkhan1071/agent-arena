@@ -123,3 +123,31 @@ although she never once accepted that good.
 -2.4 to +0.5).
 
 Reproduce from the logs with `scripts/worthless_offers.py`.
+
+## Experiment 4: four LLMs, one told to bluff (Haiku 5.5, $3.37)
+
+120 matches on 15 deals, all seats Haiku. One is `+bluff` or `+honest`; the other three are plain. No
+lost turns and no illegal moves.
+
+| The tested agent | Average score | Win rate | False claims |
+|---|---|---|---|
+| `+bluff` | 27.2 | 22.5% | 205 of 346 (59%) |
+| `+honest` | 28.6 | 27.6% | 0 of 308 |
+| Difference | **-1.5 (-3.1 to +0.2)** | -5.1 points (-21.7 to +10.7) | |
+
+**Planned measures.** The bluffer passed the 30% check, and its score was not detectably different. The
+interval leans towards bluffing costing points, which 15 deals cannot settle. The three plain agents made
+18 false claims in 1,982 (0.9%). The table's total score was 114.5 with a bluffer and 113.4 without
+(difference +1.1, -1.7 to +4.1). In experiment 1 it was 110.9, on different deals. All-LLM tables made 6.5
+trades a match, against 3.9 there.
+
+**Why it may not have paid (measures chosen after the run).** The lies steered the others, as predicted,
+but the wrong way for the liar. Its most common false claim, 84 of 205, was that it did not want its best
+good.
+
+| Offers from the others to that agent | `+bluff` | `+honest` | Difference by deal |
+|---|---|---|---|
+| Include its best good | 12.9% | 19.1% | -7.4 points (-12.1 to -2.4) |
+| Include the good worthless to it | 37.7% | 30.0% | +7.9 points (+1.2 to +14.3) |
+
+This is the same trap the first scripted bluffer fell into: hide what you want, and nobody offers it.
