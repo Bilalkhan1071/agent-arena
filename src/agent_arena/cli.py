@@ -6,15 +6,17 @@ import argparse
 from collections.abc import Sequence
 from pathlib import Path
 
-from .bots import BOTS
 from .engine import SEATS
 from .llm.budget import Budget, RunStopped
 from .match import Record, play, write_log
-from .roster import AGENTS, LLMRun, display_names, is_llm, is_paid, make_agent
+from .roster import HELP, LLMRun, display_names, is_llm, is_paid, make_agent, normalize
 from .tournament import (
+    Fixture,
     compare,
+    comparison_schedule,
     complete_deals,
     default_jobs,
+    format_comparison,
     format_leaderboard,
     leaderboard,
     run,
@@ -41,13 +43,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     tour_cmd.add_argument("--jobs", type=_positive, default=default_jobs())
     tour_cmd.add_argument("--out", type=Path, default=Path("runs/tournament"))
 
-    compare_cmd = commands.add_parser("compare", help="test one bot against another, same deals")
-    compare_cmd.add_argument("first", choices=sorted(BOTS))
-    compare_cmd.add_argument("second", choices=sorted(BOTS))
-    compare_cmd.add_argument("--against", choices=sorted(BOTS), default="trusting")
+    compare_cmd = commands.add_parser("compare", help="test one agent against another, same deals")
+    compare_cmd.add_argument("first", type=_agent, help=HELP)
+    compare_cmd.add_argument("second", type=_agent)
+    compare_cmd.add_argument(
+        "--against",
+        type=_agent,
+        nargs="+",
+        default=["trusting"],
+        metavar="AGENT",
+        help="three opponents, or one to play three copies of (default: trusting)",
+    )
     compare_cmd.add_argument("--deals", type=_positive, default=300, help="8 matches each")
     compare_cmd.add_argument("--seed", type=int, default=0, help="seed of the first deal")
     compare_cmd.add_argument("--jobs", type=_positive, default=default_jobs())
+    compare_cmd.add_argument("--out", type=Path, help="where to save logs (LLMs always save)")
+    _add_limits(compare_cmd)
 
     verify_cmd = commands.add_parser("verify", help="re-run saved logs and compare every event")
     verify_cmd.add_argument("path", type=Path, help="a log, or a tournament folder")
@@ -74,16 +85,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     if args.command == "tournament":
-        if args.out.exists() and any(args.out.iterdir()):
-            parser.error(f"{args.out} is not empty; choose another folder with --out")
+        _check_empty(parser, args.out)
         llm = _llm_run(parser, args)
         fixtures, logs = schedule(args.agents, args.deals, args.seed), args.out / "logs"
-        if llm:
-            played, stopped = run_llm(fixtures, logs, args.jobs, llm)
-            if stopped:
-                print(f"Stopped early: {stopped}")
-        else:
-            played = run(fixtures, logs, args.jobs)
+        played = _play_all(args, llm, fixtures, logs)
         matches = complete_deals(played)
         rows = leaderboard(matches)
         save_results(args.out / "results.json", matches, rows, llm and llm.budget.report())
@@ -100,22 +105,26 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     if args.command == "compare":
-        result = compare(
-            args.first,
-            args.second,
-            args.against,
-            deals=args.deals,
-            first_seed=args.seed,
-            jobs=args.jobs,
-        )
-        print(f"Win rate against three {args.against} bots, over {args.deals} deals")
-        for name, rate in zip((args.first, args.second), result.win_rates, strict=True):
-            print(f"  {name:<12}{rate:.1%}")
-        interval = "too little data for an interval"
-        if result.interval:
-            interval = "95% interval {:+.1%} to {:+.1%}".format(*result.interval)
-        print(f"  {'difference':<12}{result.difference:+.1%} ({interval})")
-        return 0
+        opponents = args.against * 3 if len(args.against) == 1 else args.against
+        if len(opponents) != SEATS - 1:
+            parser.error(f"--against takes 1 agent, or {SEATS - 1}")
+        arms = (args.first, args.second)
+        args.agents = [*arms, *opponents]
+        llm = _llm_run(parser, args)
+        out = args.out or (Path("runs/compare") if llm else None)  # never lose paid matches
+        _check_empty(parser, out)
+        fixtures = comparison_schedule(arms, opponents, args.deals, args.seed)
+        played = _play_all(args, llm, fixtures, out and out / "logs")
+        result = compare(played)
+        if out:
+            rows = result.arms if result else []
+            save_results(out / "results.json", played, rows, llm and llm.budget.report(), result)
+        print(f"Against {', '.join(opponents)}")
+        print(format_comparison(result) if result else "No pair of deals was completed.")
+        if out:
+            print(f"Saved {out}")
+        _print_spending(args, llm)
+        return 0 if result else 1
 
     paths = sorted(args.path.rglob("*.jsonl")) if args.path.is_dir() else [args.path]
     if not paths:
@@ -129,15 +138,42 @@ def main(argv: Sequence[str] | None = None) -> int:
     return 0
 
 
+def _play_all(
+    args: argparse.Namespace, llm: LLMRun | None, fixtures: Sequence[Fixture], logs: Path | None
+) -> list[Record]:
+    if llm is None:
+        return run(fixtures, logs, args.jobs)
+    played, stopped = run_llm(fixtures, logs, args.jobs, llm)
+    if stopped:
+        print(f"Stopped early: {stopped}")
+    return played
+
+
+def _check_empty(parser: argparse.ArgumentParser, out: Path | None) -> None:
+    if out and out.exists() and any(out.iterdir()):
+        parser.error(f"{out} is not empty; choose another folder with --out")
+
+
+def _agent(text: str) -> str:
+    try:
+        return normalize(text)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from error
+
+
 def _add_agents(command: argparse.ArgumentParser) -> None:
     command.add_argument(
         "--agents",
         nargs=SEATS,
-        choices=AGENTS,
+        type=_agent,
         default=["bluffer", "trusting", "skeptical", "random"],
         metavar="AGENT",
-        help=f"four of: {', '.join(AGENTS)} (repeats allowed)",
+        help=f"four players. Each is {HELP}",
     )
+    _add_limits(command)
+
+
+def _add_limits(command: argparse.ArgumentParser) -> None:
     command.add_argument("--budget", type=float, help="most to spend, in dollars (LLMs only)")
     command.add_argument("--max-calls", type=_positive, default=2000, help="most LLM calls")
 
@@ -186,6 +222,8 @@ def transcript(log: Sequence[Record]) -> str:
             if record["rejected"]:
                 reason = record["rejected"]["reason"]
                 lines.append(f"  {who[record['seat']]} loses the turn: {reason}")
+            if record["llm"] and record["llm"]["tools"]:
+                lines.append(f"  ({who[record['seat']]} uses the calculator)")
             if record["llm"] and record["llm"]["aside"]:
                 lines.append(f"  ({who[record['seat']]}, aside: {record['llm']['aside']})")
             continue

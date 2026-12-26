@@ -35,7 +35,8 @@ interface Decision {
   phase: string;
   seat: number;
   rejected: { reason: string } | null;
-  llm: { aside: string } | null;
+  // Notes and tools are missing from logs made before those extras existed.
+  llm: { aside: string; notes?: string | null; tools?: unknown[] } | null;
 }
 
 type GameEvent = { record: "event"; round: number; audience: number[] } & (
@@ -51,6 +52,8 @@ export type Moment =
   | { type: "message"; seat: number; text: string; claim: Claim | null }
   | { type: "verdict"; seat: number; honest: boolean }
   | { type: "aside"; seat: number; text: string }
+  | { type: "calculator"; seat: number }
+  | { type: "notes"; seat: number; text: string }
   | { type: "offer"; offer: Offer; status: OfferStatus }
   | { type: "illegal"; seat: number; reason: string }
   | { type: "result"; scores: number[]; winners: number[] };
@@ -76,6 +79,7 @@ export interface Match {
 }
 
 const LOG_VERSION = 3;
+const PRIVATE = new Set<Moment["type"]>(["aside", "calculator", "notes"]);
 const OUTCOMES = { trade: "traded", trade_failed: "failed", offer_declined: "declined" } as const;
 
 export function parseMatch(text: string): Match {
@@ -113,8 +117,9 @@ function toBeats(match: Match, start: Units[], records: (Decision | GameEvent)[]
   let holdings = start;
   const beats: Beat[] = [{ round: 1, stage: "opening", moments: [], holdings }];
   let finished = false;
-  // An LLM's aside is logged with its decision, and shown with what that decision caused.
-  const asides = new Map<number, string>();
+  // An LLM's private side is logged with its decision, and shown with what that decision caused.
+  const thoughts = new Map<number, Moment[]>();
+  const notebooks = new Map<number, string>();
 
   const add = (round: number, stage: Beat["stage"], audience: number[], moment: Moment) => {
     const last = beats[beats.length - 1]!;
@@ -124,11 +129,11 @@ function toBeats(match: Match, start: Units[], records: (Decision | GameEvent)[]
       last.round === round &&
       last.stage === stage &&
       (moment.type === "verdict" ||
-        moment.type === "aside" ||
+        PRIVATE.has(moment.type) ||
         stage === "offers" ||
         (status === "declined" &&
           last.moments.every(
-            ({ moment: m }) => m.type === "aside" || (m.type === "offer" && m.status === "declined"),
+            ({ moment: m }) => PRIVATE.has(m.type) || (m.type === "offer" && m.status === "declined"),
           )));
     if (joins) {
       last.moments.push({ audience, moment });
@@ -138,16 +143,23 @@ function toBeats(match: Match, start: Units[], records: (Decision | GameEvent)[]
     }
   };
 
-  const addAside = (round: number, stage: Beat["stage"], seat: number) => {
-    const text = asides.get(seat);
-    if (text) add(round, stage, [seat], { type: "aside", seat, text });
-    asides.delete(seat);
+  const addThoughts = (round: number, stage: Beat["stage"], seat: number) => {
+    for (const moment of thoughts.get(seat) ?? []) add(round, stage, [seat], moment);
+    thoughts.delete(seat);
   };
 
   for (const record of records) {
     const { round } = record;
     if (record.record === "decision") {
-      asides.set(record.seat, record.llm?.aside ?? "");
+      const { seat, llm } = record;
+      const hidden: Moment[] = [];
+      if (llm?.tools?.length) hidden.push({ type: "calculator", seat });
+      if (llm?.aside) hidden.push({ type: "aside", seat, text: llm.aside });
+      if (llm?.notes && llm.notes !== notebooks.get(seat)) {
+        notebooks.set(seat, llm.notes);
+        hidden.push({ type: "notes", seat, text: llm.notes });
+      }
+      thoughts.set(seat, hidden);
       if (record.rejected) {
         const stage = ({ talk: "talk", propose: "offers" } as const)[record.phase] ?? "outcome";
         const { reason } = record.rejected;
@@ -159,17 +171,17 @@ function toBeats(match: Match, start: Units[], records: (Decision | GameEvent)[]
     switch (record.type) {
       case "message":
         add(round, "talk", audience, { type: "message", ...record.data });
-        if (!record.data.claim) addAside(round, "talk", record.data.seat);
+        if (!record.data.claim) addThoughts(round, "talk", record.data.seat);
         break;
       case "claim_checked": {
         const { seat, true: honest } = record.data;
         add(round, "talk", audience, { type: "verdict", seat, honest });
-        addAside(round, "talk", seat);
+        addThoughts(round, "talk", seat);
         break;
       }
       case "offer":
         add(round, "offers", audience, { type: "offer", offer: record.data, status: "open" });
-        addAside(round, "offers", record.data.from);
+        addThoughts(round, "offers", record.data.from);
         break;
       case "trade":
       case "trade_failed":
@@ -178,7 +190,7 @@ function toBeats(match: Match, start: Units[], records: (Decision | GameEvent)[]
         if (record.type === "trade") holdings = afterTrade(holdings, offer);
         const status = OUTCOMES[record.type];
         add(round, "outcome", audience, { type: "offer", offer, status });
-        addAside(round, "outcome", offer.to);
+        addThoughts(round, "outcome", offer.to);
         break;
       }
       case "game_over": {
@@ -313,6 +325,10 @@ export function describe(match: Match, moment: Moment): string {
       return moment.honest ? "That's true." : "That's a lie.";
     case "aside":
       return `(${who(moment.seat)}, aside: ${moment.text})`;
+    case "calculator":
+      return `(${who(moment.seat)} works it out on the calculator)`;
+    case "notes":
+      return `(${who(moment.seat)}'s notebook: ${moment.text})`;
     case "illegal":
       return `${who(moment.seat)} loses the turn: ${moment.reason}.`;
     case "result": {

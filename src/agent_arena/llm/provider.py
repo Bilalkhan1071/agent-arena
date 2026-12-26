@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from ..engine import Observation
+from .tools import ToolCall
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,14 @@ OVERHEAD_TOKENS = 2_000  # what a provider may add around our text, such as sche
 
 
 @dataclass(frozen=True)
+class ToolRound:
+    """One earlier step of the same turn: the model asked for tools, and we answered."""
+
+    reply: Reply
+    results: tuple[tuple[str, bool], ...]  # text and is_error, one per tool call
+
+
+@dataclass(frozen=True)
 class Request:
     system: str
     prompt: str
@@ -56,6 +65,9 @@ class Request:
     max_tokens: int
     # For offline stand-ins only. A real provider must send nothing but the fields above.
     observation: Observation
+    tools: tuple[dict[str, Any], ...] = ()
+    rounds: tuple[ToolRound, ...] = ()
+    may_use_tools: bool = True  # False asks for the final answer now
 
 
 @dataclass(frozen=True)
@@ -63,6 +75,8 @@ class Reply:
     text: str
     usage: Usage
     problem: str | None = None  # why the text is unusable, such as a refusal
+    tool_calls: tuple[ToolCall, ...] = ()  # if any, the turn is not finished
+    raw: Any = None  # the provider's own form of the reply, to send back unchanged
 
 
 class TransientError(Exception):
@@ -85,7 +99,9 @@ class Provider(Protocol):
 
 def worst_case_cost(model: Model, request: Request) -> float:
     """An upper bound, since a token is never shorter than one byte."""
-    size = len(f"{request.system}{request.prompt}{request.schema}".encode())
+    size = len(f"{request.system}{request.prompt}{request.schema}{request.tools}".encode())
+    for earlier in request.rounds:
+        size += earlier.reply.usage.output + len(str(earlier.results).encode())
     if size > MAX_PROMPT_BYTES:
         raise FatalError(f"prompt is {size} bytes; the limit is {MAX_PROMPT_BYTES}")
     return model.cost(Usage(cache_write=size + OVERHEAD_TOKENS, output=request.max_tokens))

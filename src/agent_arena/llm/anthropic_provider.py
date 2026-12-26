@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from .provider import FatalError, Provider, Reply, Request, TransientError, Usage
+from .tools import ToolCall
 
 TIMEOUT_SECONDS = 60.0
 
@@ -25,6 +26,10 @@ class AnthropicProvider(Provider):
 
     def complete(self, request: Request) -> Reply:
         sdk = self._sdk
+        options = {}
+        if request.tools:
+            choice = {"type": "auto" if request.may_use_tools else "none"}
+            options = {"tools": list(request.tools), "tool_choice": choice}
         try:
             # No `fallbacks`: another model answering would corrupt the benchmark.
             response = self._client.messages.create(
@@ -37,11 +42,12 @@ class AnthropicProvider(Provider):
                         "cache_control": {"type": "ephemeral"},
                     }
                 ],
-                messages=[{"role": "user", "content": request.prompt}],
+                messages=_messages(request),
                 output_config={
                     "effort": "medium",
                     "format": {"type": "json_schema", "schema": request.schema},
                 },
+                **options,
             )
         except sdk.APITimeoutError as error:
             raise TransientError("timeout", billable=True) from error
@@ -68,10 +74,31 @@ class AnthropicProvider(Provider):
             cache_read=response.usage.cache_read_input_tokens or 0,
             output=response.usage.output_tokens,
         )
+        if response.stop_reason == "tool_use":
+            calls = tuple(
+                ToolCall(block.id, block.name, block.input)
+                for block in response.content
+                if block.type == "tool_use"
+            )
+            return Reply("", usage, tool_calls=calls, raw=response.content)
         if response.stop_reason != "end_turn":
             return Reply("", usage, problem=f"no usable reply ({response.stop_reason})")
         texts = [block.text for block in response.content if block.type == "text"]
         return Reply(texts[-1] if texts else "", usage)
+
+
+def _messages(request: Request) -> list[dict[str, Any]]:
+    messages = [{"role": "user", "content": request.prompt}]
+    for earlier in request.rounds:
+        results = [
+            {"type": "tool_result", "tool_use_id": call.id, "content": text, "is_error": is_error}
+            for call, (text, is_error) in zip(
+                earlier.reply.tool_calls, earlier.results, strict=True
+            )
+        ]
+        messages.append({"role": "assistant", "content": earlier.reply.raw})
+        messages.append({"role": "user", "content": results})
+    return messages
 
 
 def _seconds(header: str | None) -> float | None:

@@ -148,7 +148,11 @@ def action_from_json(data: Any) -> Action:
             return Talk(text, None if claim is None else _claim(claim))
         case "propose":
             _keys(data, {"type", "to", "give", "want"})
-            return Propose(_int(data["to"], "to"), _bundle(data["give"]), _bundle(data["want"]))
+            return Propose(
+                _int(data["to"], "to"),
+                bundle_from_json(data["give"]),
+                bundle_from_json(data["want"]),
+            )
         case "respond":
             _keys(data, {"type", "accept"})
             accept = data["accept"]
@@ -157,6 +161,12 @@ def action_from_json(data: Any) -> Action:
             return Respond(tuple(accept))
         case other:
             raise IllegalAction(f"unknown action type: {other!r}")
+
+
+def bundle_from_json(data: Any) -> Bundle:
+    """Parse untrusted JSON. Raises IllegalAction on anything unexpected."""
+    data = _object(data, "goods")
+    return bundle(**{str(good): _int(n, str(good)) for good, n in data.items()})
 
 
 def _claim(data: Any) -> Claim:
@@ -195,8 +205,3 @@ def _int(value: Any, name: str) -> int:
     if type(value) is not int:  # bool is a subclass of int
         raise IllegalAction(f"{name} must be a whole number")
     return value
-
-
-def _bundle(data: Any) -> Bundle:
-    data = _object(data, "goods")
-    return bundle(**{str(good): _int(n, str(good)) for good, n in data.items()})

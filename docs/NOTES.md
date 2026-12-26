@@ -53,3 +53,50 @@ skeptical bots exposed a flaw that the main result hid.
   call, which is a guess, and ignores savings from prompt caching.
 - **Slow test.** The LLM tests took 41 seconds because Python's `HTTPServer` looks up its own host
   name. A plain `TCPServer` brought that to 2.
+
+## First real matches (milestone 4b, Haiku 5.5, plain)
+
+Nine matches, $0.064. The first was a single match; the other eight were two deals, far too few to
+rank anyone. In those eight:
+
+- Haiku tied for one win and gained 13.9 points a match. The bots gained 17.8 to 20.6.
+- 13 of its 47 offers became trades. Eight times it returned to the same trader with the same goods
+  straight after a refusal.
+- It offered Vesper the worthless good she pretends to want six times, in 3 matches. All were refused.
+- Two of 41 claims were false, unprompted, and its asides suggest both were deliberate.
+- No illegal moves, no failed calls.
+
+In the first match it spent four rounds offering Vesper ore she did not want, and said it could pay in
+goods it no longer had. The game missed that: only attached claims are checked, never free text, so
+**the lie rate is a lower bound**.
+
+**Forecast check.** Prompts took 2.1 bytes per token, not 3.5; thinking took about 480 tokens, not 600.
+With both corrected, rehearsals forecast $0.011 a match and the real cost was $0.007. Rehearsals charge
+simulated timeouts at their worst case and ignore caching, so they should run high.
+
+## Experiment 1: a calculator and notes (Haiku 5.5, $1.63)
+
+200 matches over 25 deals, each version playing the same hands and seats. No lost turns.
+
+| | Win rate | Average score | Cost per match |
+|---|---|---|---|
+| With calculator and notes | 11.0% (6.0 to 16.0) | 25.1 | $0.0099 |
+| Plain | 8.5% (3.5 to 14.0) | 25.0 | $0.0064 |
+| Difference | +2.5 points (-5.5 to +9.5) | **+0.1 (-1.2 to +1.5)** | +55% |
+
+An even share of wins is 25%. **The tools made no detectable difference**, and any effect on score
+larger than about 1.5 points is unlikely.
+
+**Why the calculator did not help.** Plain Haiku already did the arithmetic well. One of its 543
+offers would not have gained it points. It accepted 123 of 128 good offers and 2 of 251 bad ones. It
+used the calculator for 44% of its offers and almost never when answering one.
+
+**What holds it back.** Not refusals, as I had guessed from the pilot: 18-21% of its offers became
+trades, against 15-16% for the bots. Its trades are small. It mostly offers one unit for one, where
+Marlow's most common offer is two for two, and it filled its contract in 28% of matches, against
+37-50% for the bots.
+
+**It does not seem to catch on to a liar.** Across both versions, 305 of Haiku's offers (27%) gave
+Vesper the good she falsely claims to want. She accepted none. It happened as often in round 6 as in
+round 1, and a notebook meant for spotting this did not help. These counts were explored after the
+run, and do not show that the lie is the cause. Experiment 3 tests that.

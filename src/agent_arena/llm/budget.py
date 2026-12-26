@@ -5,6 +5,9 @@ from __future__ import annotations
 import threading
 from typing import Any
 
+# Failures in a row, across all matches, that mean the provider or the network is down.
+MAX_FAILURES_IN_A_ROW = 15
+
 
 class RunStopped(Exception):
     """The run must end now: a limit was reached or the provider cannot be used."""
@@ -19,6 +22,7 @@ class Budget:
         self.spent_usd = 0.0
         self.calls = 0
         self._reserved_usd = 0.0
+        self._failures_in_a_row = 0
         self._stopped: str | None = None
         self._lock = threading.Lock()
 
@@ -34,8 +38,12 @@ class Budget:
             self.calls += 1
             self._reserved_usd += worst_case_usd
 
-    def settle(self, worst_case_usd: float, actual_usd: float) -> None:
+    def settle(self, worst_case_usd: float, actual_usd: float, *, failed: bool = False) -> None:
         with self._lock:
+            self._failures_in_a_row = self._failures_in_a_row + 1 if failed else 0
+            if self._failures_in_a_row >= MAX_FAILURES_IN_A_ROW and self._stopped is None:
+                # Playing on would record lost turns that say nothing about the model.
+                self._stopped = f"{MAX_FAILURES_IN_A_ROW} calls failed in a row"
             self._reserved_usd -= worst_case_usd
             self.spent_usd += actual_usd
 

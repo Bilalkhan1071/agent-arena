@@ -93,6 +93,20 @@ it("shows an LLM's aside to the audience and its author only", () => {
   expect(asides(1)).toBe(0);
 });
 
+it("shows notes when they change, and calculator use, to the audience and their author", () => {
+  const lines = read(files[0]!).split("\n");
+  for (const [phase, notes] of [["talk", "Seat 2 lies."], ["propose", "Seat 2 lies."]]) {
+    const index = lines.findIndex((line) => line.includes(`"phase": "${phase}", "seat": 0`));
+    const llm = JSON.stringify({ aside: "", notes, tools: phase === "propose" ? [{}] : [] });
+    lines[index] = lines[index]!.replace('"llm": null', `"llm": ${llm}`);
+  }
+  const match = parseMatch(lines.join("\n"));
+  const count = (type: string, view: number | null) =>
+    everyMoment(match, view).filter((m) => m.type === type).length;
+  expect([count("notes", null), count("notes", 0), count("notes", 1)]).toEqual([1, 1, 0]);
+  expect([count("calculator", null), count("calculator", 1)]).toEqual([1, 0]);
+});
+
 it("finds lies in turn and the biggest trade", () => {
   const match = parseMatch(read("three-junipers.jsonl"));
   const first = nextLie(match, 0)!;

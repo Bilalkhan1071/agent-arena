@@ -4,7 +4,14 @@ import pytest
 
 from agent_arena.cli import main
 from agent_arena.roster import display_names
-from agent_arena.tournament import bootstrap_interval, compare, leaderboard, run, schedule
+from agent_arena.tournament import (
+    bootstrap_interval,
+    compare,
+    comparison_schedule,
+    leaderboard,
+    run,
+    schedule,
+)
 
 AGENTS = ["bluffer", "trusting", "skeptical", "random"]
 
@@ -80,14 +87,32 @@ def test_interval_needs_enough_varied_deals():
     assert low == pytest.approx(0.4, abs=0.03) and high == pytest.approx(0.6, abs=0.03)
 
 
+def compared(first, second, opponents, deals, jobs=1):
+    return compare(run(comparison_schedule((first, second), opponents, deals), None, jobs))
+
+
 def test_comparing_an_agent_with_itself_shows_no_difference():
-    result = compare("skeptical", "skeptical", "skeptical", deals=3, first_seed=0, jobs=1)
-    assert result.win_rates[0] == result.win_rates[1]
-    assert (result.difference, result.interval) == (0, None)
+    result = compared("skeptical", "skeptical", ["skeptical"] * 3, deals=3)
+    for gap in (result.score, result.win_rate):
+        assert gap.first == gap.second
+        assert (gap.difference, gap.interval) == (0, None)
 
 
 def test_compare_ranks_a_trader_above_random():
-    assert compare("shrewd", "random", "random", deals=5, first_seed=0, jobs=1).difference > 0
+    result = compared("shrewd", "random", ["trusting", "bluffer", "skeptical"], deals=5)
+    assert result.deals == 5
+    assert result.score.difference > 0
+    assert [row.agent for row in result.arms] == ["shrewd", "random"]
+
+
+def test_compare_uses_only_deals_both_arms_finished():
+    fixtures = comparison_schedule(("shrewd", "random"), ["trusting"] * 3, deals=3)
+    assert [f.group for f in fixtures[:8]] == ["first"] * 4 + ["second"] * 4
+    first, second = fixtures[:4], fixtures[4:8]
+    assert [(f.seed, f.entrant) for f in first] == [(f.seed, f.entrant) for f in second]
+    matches = run(fixtures[:-1], None, 1)
+    assert compare(matches).deals == 2
+    assert compare(matches[:7]) is None
 
 
 def test_repeated_characters_are_numbered():

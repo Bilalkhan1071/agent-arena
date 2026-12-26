@@ -236,7 +236,10 @@ function caption(match: Match, index: number, view: Perspective): string {
   if (beat.stage === "opening") {
     return "Four traders, one market. Each has a secret goal, and anyone may lie.";
   }
-  const moments = visibleMoments(beat, view);
+  // Asides show on stage, and notebooks are long: both are in the script.
+  const moments = visibleMoments(beat, view).filter(
+    (m) => m.type !== "aside" && m.type !== "notes" && m.type !== "calculator",
+  );
   if (!moments.length) return "Something happens out of your sight.";
   if (beat.stage === "offers" && moments.filter((m) => m.type === "offer").length > 1) return "The offers are in.";
   const refused = moments.filter((m) => m.type === "offer" && m.status === "declined").length;
