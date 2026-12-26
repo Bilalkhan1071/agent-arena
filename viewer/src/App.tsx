@@ -11,6 +11,8 @@ import {
 import { Stage } from "./Stage";
 
 const SAMPLES = [
+  { file: "haiku-and-the-liar", title: "A real AI meets a liar" },
+  { file: "haiku-and-the-truth", title: "The same AI meets her honest twin" },
   { file: "three-junipers", title: "One liar, three believers" },
   { file: "full-cast", title: "The full cast" },
   { file: "the-twins", title: "The liar and her honest twin" },
@@ -162,6 +164,9 @@ export function App() {
               }}
             />
           </label>
+          <a className="button" href="https://github.com/Bilalkhan1071/agent-arena">
+            How it works
+          </a>
         </div>
       </header>
 

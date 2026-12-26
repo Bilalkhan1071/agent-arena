@@ -15,14 +15,15 @@ from .bots import BOTS, CHARACTERS, Agent, make_bot
 from .llm.agent import LLMAgent
 from .llm.anthropic_provider import AnthropicProvider
 from .llm.budget import Budget, RunStopped
-from .llm.prompts import FEATURES
+from .llm.prompts import BLUFF, FEATURES, HONEST
 from .llm.provider import MODELS, FatalError, Provider
 from .llm.rehearsal import RehearsalProvider
 
 REHEARSAL = "rehearsal:"
 HELP = (
     f"a bot ({', '.join(BOTS)}) or a model ({', '.join(MODELS)}). Models can take extras, as in "
-    f"MODEL+{'+'.join(FEATURES)}, and a '{REHEARSAL}' prefix for a free stand-in"
+    f"MODEL+calc+notes (from: {', '.join(FEATURES)}), and a '{REHEARSAL}' prefix for a free "
+    "stand-in"
 )
 
 
@@ -42,6 +43,8 @@ def parse_llm(agent: str) -> LLMSpec:
     model, *features = agent.removeprefix(REHEARSAL).split("+")
     if model not in MODELS or len(set(features)) != len(features) or set(features) - set(FEATURES):
         raise ValueError(f"unknown agent {agent!r}: use {HELP}")
+    if {BLUFF, HONEST} <= set(features):
+        raise ValueError(f"{agent!r} cannot both bluff and be honest")
     return LLMSpec(model, frozenset(features), agent.startswith(REHEARSAL))
 
 

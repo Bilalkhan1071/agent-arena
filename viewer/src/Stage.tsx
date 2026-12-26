@@ -73,7 +73,9 @@ function Trader({ match, index, seat, view, won }: TraderProps) {
       </div>
       <Puppet id={match.ids[seat]!} seat={seat} />
       <div className="stall">
-        <h2>{match.names[seat]}</h2>
+        <h2>
+          {match.names[seat]} <span>Seat {seat}</span>
+        </h2>
         {open ? (
           <Shelf match={match} seat={seat} held={held} />
         ) : (

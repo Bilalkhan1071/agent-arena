@@ -254,6 +254,8 @@ def test_honest_agent_must_replace_a_false_claim():
 
 def test_plain_prompt_mentions_no_extras():
     plain = system_prompt(GameConfig()) + turn_prompt(observe(new_game(START), 0))
+    assert "bold bluffer" not in plain
+    assert "bold bluffer" in system_prompt(GameConfig(), frozenset(["bluff"]))
     for word in ("CALCULATOR", "NOTES", "must be true"):
         assert word not in plain
         assert word in system_prompt(GameConfig(), frozenset(["calc", "notes", "honest"]))
@@ -263,7 +265,14 @@ def test_agent_ids_have_one_spelling():
     assert normalize(f"{HAIKU}+notes+calc") == f"{HAIKU}+calc+notes"
     assert normalize("trusting") == "trusting"
     assert is_paid(f"{HAIKU}+calc") and not is_paid(f"{REHEARSAL}+calc")
-    for bad in ("gpt", f"{HAIKU}+magic", f"{HAIKU}+calc+calc", "trusting+calc", f"{HAIKU}+"):
+    for bad in (
+        "gpt",
+        f"{HAIKU}+magic",
+        f"{HAIKU}+calc+calc",
+        "trusting+calc",
+        f"{HAIKU}+",
+        f"{HAIKU}+bluff+honest",
+    ):
         with pytest.raises(ValueError):
             normalize(bad)
 

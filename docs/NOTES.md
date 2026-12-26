@@ -100,3 +100,26 @@ Marlow's most common offer is two for two, and it filled its contract in 28% of 
 Vesper the good she falsely claims to want. She accepted none. It happened as often in round 6 as in
 round 1, and a notebook meant for spotting this did not help. These counts were explored after the
 run, and do not show that the lie is the cause. Experiment 3 tests that.
+
+## Experiment 3: the liar and her honest twin (Haiku 5.5, $0.67)
+
+The same 25 deals and seats as experiment 1's plain Haiku, with Hester in Vesper's place. The plan and
+the script that computes the main measure were committed before the run.
+
+| In that seat | Haiku's offers that include the good worthless to them | Offers that became trades |
+|---|---|---|
+| Vesper, who lies about it | 155 of 207 (74.9%) | 11 (5%) |
+| Hester, who tells the truth | 25 of 138 (18.1%) | 32 (23%) |
+
+**The lie caused it.** Averaged by deal, the difference is 45 points (95% interval 26 to 62). Haiku
+believes what it is told: 43% of its offers to Hester included the good she truthfully prizes, and 5%
+of its offers to Vesper did.
+
+**It does not seem to catch on.** With Vesper the share was 80% in round 1 and 77% in round 6,
+although she never once accepted that good.
+
+**But it cost Haiku no measurable points.** It averaged 25.0 either way (difference -0.0, -1.3 to
++1.2). Vesper did not measurably profit either: she averaged 27.1 and Hester 28.1 (difference -1.0,
+-2.4 to +0.5).
+
+Reproduce from the logs with `scripts/worthless_offers.py`.

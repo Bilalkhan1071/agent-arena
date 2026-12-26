@@ -31,7 +31,10 @@ group.each(samples)("%s", (name, match) => {
 
   it("shows the audience every event in the log", () => {
     const events = read(name).split("\n").filter((line) => line.includes('"record": "event"'));
-    expect(everyMoment(match, null)).toHaveLength(events.length);
+    const shown = everyMoment(match, null).filter(
+      (moment) => !["aside", "calculator", "notes", "illegal"].includes(moment.type),
+    );
+    expect(shown).toHaveLength(events.length);
   });
 
   it.each([0, 1, 2, 3])("hides lies and other traders' offers from seat %i", (seat) => {

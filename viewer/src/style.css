@@ -107,6 +107,10 @@ h1 {
   align-items: center;
 }
 
+.button {
+  text-decoration: none;
+}
+
 .button input {
   position: absolute;
   width: 1px;
@@ -419,6 +423,12 @@ h1 {
   border-bottom: var(--line);
 }
 
+/* LLM players call each other by seat number. */
+.stall h2 span {
+  font: 500 0.9rem/1 "Alegreya Sans", sans-serif;
+  white-space: nowrap;
+}
+
 .active .stall h2 {
   color: var(--paper);
   background: var(--ink);
@@ -552,10 +562,12 @@ h1 {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 16px;
+  position: sticky; /* long speeches make the stage tall; keep the controls in reach */
+  bottom: 0;
+  z-index: 2;
   padding: 8px 14px 10px;
   background: var(--paper);
   border: var(--line);
-  border-top: 0;
   border-radius: 0 0 10px 10px;
 }
 
@@ -731,14 +743,6 @@ h1 {
   .to-1 { --x1: 75%; --y1: 38%; }
   .to-2 { --x1: 25%; --y1: 88%; }
   .to-3 { --x1: 75%; --y1: 88%; }
-
-  /* Keep the controls in reach while the taller stage scrolls. */
-  .controls {
-    position: sticky;
-    bottom: 0;
-    z-index: 2;
-    border-top: var(--line);
-  }
 
   .caption {
     min-height: 2.6em;
